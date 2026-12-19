@@ -263,6 +263,18 @@ export class AuthService {
       throw new BadRequestException('User not found');
     }
 
+    if (user.password) {
+      const isSamePassword = await this._passwordHasher.compare(
+        data.newPassword,
+        user.password,
+      );
+      if (isSamePassword) {
+        throw new BadRequestException(
+          'New password must be different from your current password',
+        );
+      }
+    }
+
     const hashedPassword = await this._passwordHasher.hash(data.newPassword);
 
     await this._userRepository.updateOne(String(user._id), {
