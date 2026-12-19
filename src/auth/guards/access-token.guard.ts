@@ -14,8 +14,10 @@ export class AccessTokenGuard implements CanActivate {
     ) { }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
+
         const request = context.switchToHttp().getRequest();
         const token = request.cookies?.accessToken;
+
         if (!token) {
             throw new UnauthorizedException('Access token not found');
         }

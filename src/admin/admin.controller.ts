@@ -17,6 +17,7 @@ import { JwtPayload } from '../auth/services/token.service.js';
 import { AdminService } from './admin.service.js';
 import { AdminLoginDto } from './dto/adminLogin.dto.js';
 import { AdminRoleGuard } from './guards/admin-role.guard.js';
+import { type AuthenticatedRequest } from './interface/userlogout.interface.js';
 
 @Controller('admin')
 export class AdminController {
@@ -45,7 +46,7 @@ export class AdminController {
   @UseGuards(AccessTokenGuard, AdminRoleGuard)
   @HttpCode(HttpStatus.OK)
   async AdminLogoutController(
-    @Req() req: Request & { user: JwtPayload },
+    @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
     const response = await this._adminService.AdminLogoutService(req.user.email);
@@ -61,14 +62,14 @@ export class AdminController {
   }
 
   @Get('users')
-  // @UseGuards(AccessTokenGuard, AdminRoleGuard)
+  @UseGuards(AccessTokenGuard, AdminRoleGuard)
   @HttpCode(HttpStatus.OK)
   async ListUsersController() {
     return await this._adminService.ListUsersService();
   }
 
   @Get('advocates')
-  // @UseGuards(AccessTokenGuard, AdminRoleGuard)
+  @UseGuards(AccessTokenGuard, AdminRoleGuard)
   @HttpCode(HttpStatus.OK)
   async ListAdvocatesController() {
     return await this._adminService.ListAdvocatesService();

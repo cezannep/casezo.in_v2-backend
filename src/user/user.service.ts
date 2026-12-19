@@ -63,7 +63,7 @@ export class UserService {
       const existingUser = await this._userRepository.findByEmail(email);
 
       if (!existingUser) {
-        throw new BadRequestException('User not found');
+        throw new BadRequestException('User with this email is not registered');
       }
 
       const isPasswordValid = await this._passwordHasher.compare(password, existingUser.password);
