@@ -14,6 +14,8 @@ export interface IUserRepository {
 
   findByEmail(email: string): Promise<UserDocument | null>;
 
+  findByGoogleId(googleId: string): Promise<UserDocument | null>;
+
   deleteById(id: string): Promise<UserDocument | null>;
   
 }

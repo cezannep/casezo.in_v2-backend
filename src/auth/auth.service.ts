@@ -1,9 +1,12 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { OAuth2Client } from 'google-auth-library';
 import type { IHasher } from '../common/hasher/IHasher.js';
 import { HASHERTOKEN } from '../common/hasher/Hasher.js';
 import type { IMailService } from '../common/mail/IMailService.js';
 import { MAIL_SERVICE_TOKEN } from '../common/mail/MailService.js';
 import { AuthProvider } from '../user/enums/auth-provider.enum.js';
+import { UserRole } from '../user/enums/user-role.enum.js';
 import { UserStatus } from '../user/enums/user-status.enum.js';
 import type { IUserRepository } from '../user/interface/IUserRepository.js';
 import { USER_REPOSITORY } from '../user/token/userRepoToken.js';
@@ -12,6 +15,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { OtpPurpose } from './enums/otp-purpose.enum.js';
 import type { IOtpRepository } from './interface/IOtpRepository.js';
+import { TokenService } from './services/token.service.js';
 import { OTP_REPOSITORY } from './token/otpRepoToken.js';
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
@@ -29,7 +33,121 @@ export class AuthService {
     private readonly _passwordHasher: IHasher,
     @Inject(MAIL_SERVICE_TOKEN)
     private readonly _mailService: IMailService,
+    private readonly _configService: ConfigService,
+    private readonly _tokenService: TokenService,
   ) { }
+
+  private createGoogleOAuthClient() {
+    const clientId = this._configService.get<string>('GOOGLE_CLIENT_ID');
+    const clientSecret = this._configService.get<string>('GOOGLE_CLIENT_SECRET');
+    const callbackUrl = this._configService.get<string>('GOOGLE_CALLBACK_URL');
+
+    if (!clientId || !clientSecret || !callbackUrl) {
+      throw new BadRequestException('Google OAuth is not configured');
+    }
+
+    return new OAuth2Client(clientId, clientSecret, callbackUrl);
+  }
+
+  getGoogleAuthUrl(state: string) {
+    const client = this.createGoogleOAuthClient();
+    return client.generateAuthUrl({
+      access_type: 'offline',
+      scope: ['openid', 'email', 'profile'],
+      prompt: 'select_account',
+      state,
+    });
+  }
+
+  async handleGoogleCallback(code: string) {
+    const client = this.createGoogleOAuthClient();
+    const { tokens } = await client.getToken(code);
+
+    if (!tokens.id_token) {
+      throw new UnauthorizedException('google_auth_failed');
+    }
+
+    const ticket = await client.verifyIdToken({
+      idToken: tokens.id_token,
+      audience: this._configService.get<string>('GOOGLE_CLIENT_ID'),
+    });
+    const payload = ticket.getPayload();
+
+    if (!payload?.sub || !payload.email) {
+      throw new UnauthorizedException('google_auth_failed');
+    }
+
+    if (!payload.email_verified) {
+      throw new UnauthorizedException('email_unverified');
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    const googleId = payload.sub;
+    const fullName = payload.name?.trim() || email.split('@')[0];
+    const profilePicture = payload.picture;
+
+    let user =
+      (await this._userRepository.findByGoogleId(googleId)) ??
+      (await this._userRepository.findByEmail(email));
+
+    if (user) {
+      if (user.deletedAt || user.status === UserStatus.BLOCKED) {
+        throw new UnauthorizedException('account_blocked');
+      }
+
+      if (user.role !== UserRole.USER) {
+        throw new UnauthorizedException('invalid_role');
+      }
+
+      const updates: Record<string, unknown> = {
+        lastLogin: new Date(),
+      };
+
+      if (!user.googleId) {
+        updates.googleId = googleId;
+      }
+      if (!user.isEmailVerified) {
+        updates.isEmailVerified = true;
+      }
+      if (!user.profilePicture && profilePicture) {
+        updates.profilePicture = profilePicture;
+      }
+
+      const updatedUser = await this._userRepository.updateOne(
+        String(user._id),
+        updates,
+      );
+      if (updatedUser) {
+        user = updatedUser;
+      }
+    } else {
+      user = await this._userRepository.create({
+        fullName,
+        email,
+        googleId,
+        profilePicture,
+        role: UserRole.USER,
+        authProvider: AuthProvider.GOOGLE,
+        status: UserStatus.ACTIVE,
+        isEmailVerified: true,
+        lastLogin: new Date(),
+      });
+    }
+
+    const { accessToken, refreshToken } =
+      await this._tokenService.generateTokens({
+        email: user.email,
+        role: user.role,
+        tokenVersion: user.tokenVersion,
+      });
+
+    await this._userRepository.updateOne(String(user._id), {
+      refreshToken,
+      lastLogin: new Date(),
+    });
+
+    return { accessToken, user };
+  }
 
   async ForgotPasswordService(data: ForgotPasswordDto) {
     const email = data.email.trim().toLowerCase();

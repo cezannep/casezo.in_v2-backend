@@ -31,6 +31,10 @@ export class UserRepository implements IUserRepository {
     return this._userModel.findOne({ email }).select('+password').exec();
   }
 
+  async findByGoogleId(googleId: string): Promise<UserDocument | null> {
+    return this._userModel.findOne({ googleId }).select('+password').exec();
+  }
+
   async findById(id: string): Promise<UserDocument | null> {
     return this._userModel.findById(id).select('+password +refreshToken').exec();
   }
