@@ -1,10 +1,8 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
-import {
-  ConsoleMailService,
-  MAIL_SERVICE_TOKEN,
-} from '../common/mail/MailService.js';
+import { MAIL_SERVICE_TOKEN } from '../common/mail/MailService.js';
+import { NodemailerMailService } from '../common/mail/NodemailerMailService.js';
 import { UserModule } from '../user/user.module.js';
 import { AuthController } from './auth.controller.js';
 import { AccessTokenGuard } from './guards/access-token.guard.js';
@@ -31,7 +29,7 @@ import { OTP_REPOSITORY } from './token/otpRepoToken.js';
     },
     {
       provide: MAIL_SERVICE_TOKEN,
-      useClass: ConsoleMailService,
+      useClass: NodemailerMailService,
     },
   ],
   exports: [TokenService, AccessTokenGuard, AuthService],
