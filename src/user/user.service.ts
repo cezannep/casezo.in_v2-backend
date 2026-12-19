@@ -66,6 +66,10 @@ export class UserService {
         throw new BadRequestException('User with this email is not registered');
       }
 
+      if (!existingUser.password) {
+        throw new BadRequestException('Please sign in with Google');
+      }
+
       const isPasswordValid = await this._passwordHasher.compare(password, existingUser.password);
 
       if (!isPasswordValid) {
